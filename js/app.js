@@ -1,5 +1,6 @@
 // UI: rendering + event handling. Plain ES modules, no build step.
 import * as S from './store.js';
+import * as Sync from './sync.js';
 import { GROUPS, EQUIPMENT, TEMPOS } from './data.js';
 import { parsePlan, formatPlan, parseWorkoutText } from './plan.js';
 
@@ -1131,8 +1132,30 @@ function viewSettings() {
     ${body}`;
 }
 
+function syncLabel() {
+  const { status, error } = Sync.getStatus();
+  return { syncing: 'Saving…', synced: 'All changes saved', offline: 'Offline. Changes will sync when you reconnect.',
+    error: `Sync problem: ${error}` }[status] || '';
+}
+
+function viewAccount() {
+  if (!Sync.enabled()) return '';
+  const u = Sync.currentUser();
+  return `
+    <h2>Account</h2>
+    <div class="card stack">
+      <p style="margin:0">Signed in as <strong>${esc(u?.email || '')}</strong></p>
+      <p class="small muted" style="margin:0" id="sync-status">${esc(syncLabel())}</p>
+      <div class="grid2">
+        <button class="btn" data-act="sync-now">Sync now</button>
+        <button class="btn danger" data-act="sign-out">Sign out</button>
+      </div>
+    </div>`;
+}
+
 function viewData() {
   return `
+    ${viewAccount()}
     <h2>Rest timer & backup</h2>
     <div class="card stack">
       <label class="toggle"><input type="checkbox" data-setting="restOn" ${state.restOn !== false ? 'checked' : ''}><span>Rest timer after each set</span></label>
@@ -1142,7 +1165,7 @@ function viewData() {
         <button class="btn" data-act="export">Export JSON</button>
         <label class="btn" style="cursor:pointer">Import JSON<input type="file" accept="application/json,.json" hidden data-import></label>
       </div>
-      <p class="small muted" style="margin:0">Data lives only in this browser. Export regularly to keep a backup.</p>
+      <p class="small muted" style="margin:0">${Sync.currentUser() ? 'Your data is saved to your account.' : 'Data lives only in this browser. Export regularly to keep a backup.'}</p>
       <button class="btn danger block" data-act="reset">Reset all data</button>
     </div>`;
 }
@@ -1682,6 +1705,8 @@ const actions = {
     a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 1000);
   },
+  'sync-now': () => Sync.sync(),
+  'sign-out': async () => { if (await Sync.signOut()) location.reload(); },
   reset: () => {
     if (confirm('Erase all sessions, bands and progressions and start over? This cannot be undone.')) {
       S.resetState(); ui.drafts = {}; render();
@@ -1979,4 +2004,72 @@ setInterval(() => { updateTopbar(); if (ui.rest && !ui.rest.done && !ui.rest.pau
 // changes and beeps happening (browsers still run it, at least once a second).
 setInterval(() => { holdCheck(); clusterCheck(); }, 250);
 
-render();
+// ================= LOGIN & STARTUP =================
+const login = { email: '', sent: false, busy: false, error: '' };
+
+function renderLogin() {
+  $('#tabs').hidden = true;
+  $('#topbar-meta').hidden = true;
+  $('#view').innerHTML = `
+    <h2>Sign in</h2>
+    <form class="card stack" id="login-form" novalidate>
+      ${login.sent ? `
+        <p style="margin:0">We emailed a code to <strong>${esc(login.email)}</strong>.</p>
+        <label class="field"><span>Code</span>
+          <input class="input" name="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]*" maxlength="10" required autofocus></label>
+        <button class="btn primary block" ${login.busy ? 'disabled' : ''}>${login.busy ? 'Checking…' : 'Sign in'}</button>
+        <button class="btn ghost block" type="button" data-login="back">Use another email</button>`
+      : `
+        <p class="small muted" style="margin:0">Sign in or create an account with your email. We'll send you a code. No password needed.</p>
+        <label class="field"><span>Email</span>
+          <input class="input" name="email" type="email" autocomplete="email" value="${esc(login.email)}" required autofocus></label>
+        <button class="btn primary block" ${login.busy ? 'disabled' : ''}>${login.busy ? 'Sending…' : 'Send code'}</button>`}
+      ${login.error ? `<p class="small" style="margin:0;color:var(--danger)" role="alert">${esc(login.error)}</p>` : ''}
+    </form>`;
+}
+
+document.addEventListener('click', (e) => {
+  if (e.target.closest('[data-login="back"]')) { Object.assign(login, { sent: false, error: '' }); renderLogin(); }
+});
+
+document.addEventListener('submit', async (e) => {
+  if (e.target.id !== 'login-form') return;
+  e.preventDefault();
+  const f = new FormData(e.target);
+  Object.assign(login, { busy: true, error: '' });
+  try {
+    if (!login.sent) {
+      login.email = String(f.get('email') || '').trim();
+      if (!/^\S+@\S+\.\S+$/.test(login.email)) throw new Error('Enter a valid email address.');
+      renderLogin();
+      await Sync.sendCode(login.email);
+      login.sent = true;
+    } else {
+      renderLogin();
+      await Sync.verifyCode(login.email, String(f.get('code') || '').replace(/\s/g, ''));
+      login.busy = false;
+      showApp();
+      return;
+    }
+  } catch (err) {
+    const msg = err.message || String(err);
+    login.error = /fetch|network/i.test(msg) ? "Can't reach the server. Check your connection and try again." : msg;
+  }
+  login.busy = false;
+  renderLogin();
+});
+
+function showApp() {
+  $('#tabs').hidden = false;
+  render();
+}
+
+// A pull from the server replaced the data: redraw, unless a sheet or timer is open.
+Sync.onPull(() => { if (!ui.sheet && !ui.timer && !ui.cluster) render(); });
+Sync.onStatus(() => {
+  const el = document.getElementById('sync-status');
+  if (el) el.textContent = syncLabel();
+});
+
+const mode = await Sync.start();
+if (mode === 'signed-out') renderLogin(); else showApp();

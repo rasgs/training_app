@@ -13,8 +13,31 @@ python3 serve.py
 Open http://127.0.0.1:5173. To use it on your phone over the same Wi-Fi:
 `python3 serve.py --host 0.0.0.0`, then open `http://<your-mac-ip>:5173` and "Add to Home Screen".
 
-There are no dependencies and no build step. Data is stored in the browser (`localStorage`).
-Use **History → Export JSON** for backups.
+There are no dependencies and no build step. Without a Supabase project configured, data is
+stored only in the browser (`localStorage`); use **Settings → Data → Export JSON** for backups.
+
+## Accounts and database (Supabase)
+
+With Supabase configured, users sign in with an emailed one-time code and their data is stored
+in Postgres, one table per kind of record (see `supabase/schema.sql`). Row-level security
+limits each user to their own rows.
+
+The app still works on a local copy, so it's fast and works offline. After each change, the rows
+that differ from the last server-confirmed copy are upserted or deleted. On open, on reconnect and
+when the app comes back to the foreground, it pushes pending changes and then pulls the server copy.
+
+Setup:
+
+1. Create a project at [supabase.com](https://supabase.com).
+2. **SQL Editor → New query**: paste `supabase/schema.sql` and run it.
+3. **Authentication → Emails → Magic Link** template: include the code, e.g.
+   `<p>Your CaliTracker code: <strong>{{ .Token }}</strong></p>`. The app asks for the code instead of
+   using a link, because a link would open in the browser rather than the home-screen app.
+4. **Authentication → URL Configuration**: set the Site URL to where the app is hosted.
+5. **Project Settings → API**: copy the project URL and the `anon` public key into `js/config.js`.
+
+The built-in email sender is rate-limited (a few emails per hour). Set up custom SMTP under
+**Authentication → Emails** before real users sign up.
 
 ## What a set records
 
@@ -48,6 +71,10 @@ current session, and started from the Workout tab.
 
 - `js/plan.js`: workout notation parser (`3x10`, clusters) and workout-text parsing
 - `js/data.js`: default bands, progression templates (with bar/rings equipment), all editable in the app
-- `js/store.js`: state, persistence, ranking and readiness logic
+- `js/store.js`: state, local cache, ranking and readiness logic
+- `js/rows.js`: mapping between the app state and the database tables, and the change diff
+- `js/sync.js`: Supabase login and syncing
+- `js/config.js`: Supabase project URL and anon key
+- `supabase/schema.sql`: tables, indexes and row-level security
 - `js/app.js`: UI, hold timer, rest timer
 - `css/styles.css`: theme (dark by default, light via system setting)
