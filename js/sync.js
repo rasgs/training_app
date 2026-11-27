@@ -43,7 +43,9 @@ export async function start() {
   try {
     const timeout = new Promise((_, no) => setTimeout(() => no(new Error('timeout')), 8000));
     const { createClient } = await Promise.race([import(SUPABASE_JS), timeout]);
-    sb = createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+    // detectSessionInUrl: opening the emailed sign-in link lands here with the
+    // session in the URL, and getSession() below picks it up.
+    sb = createClient(SUPABASE_URL, SUPABASE_ANON_KEY, { auth: { detectSessionInUrl: true, persistSession: true } });
   } catch {
     // Offline before the library was ever cached: use the last signed-in cache if any.
     const last = localStorage.getItem('calitracker:last-user');
@@ -51,6 +53,14 @@ export async function start() {
     S.loadLocal(LOCAL_KEY); return 'local';
   }
   const { data } = await sb.auth.getSession(); // reads the stored session, works offline
+  // Signed in from the link in another tab: switch this tab over too.
+  sb.auth.onAuthStateChange((event, session) => {
+    if (event === 'SIGNED_IN' && session && !user) {
+      useUser(session.user);
+      for (const fn of signInListeners) fn();
+      sync();
+    }
+  });
   if (!data.session) return 'signed-out';
   useUser(data.session.user);
   sync();
@@ -69,14 +79,21 @@ function useUser(u) {
 // (A code rather than a magic link, because links open in the browser, not in
 // the home-screen app.)
 export async function sendCode(email) {
-  const { error } = await sb.auth.signInWithOtp({ email, options: { shouldCreateUser: true } });
+  // The link in the email brings the user back to this page (it must be listed
+  // under Authentication → URL Configuration → Redirect URLs).
+  const emailRedirectTo = location.origin + location.pathname;
+  const { error } = await sb.auth.signInWithOtp({ email, options: { shouldCreateUser: true, emailRedirectTo } });
   if (error) throw error;
 }
+
+const signInListeners = [];
+/** Called when the user signed in some other way than verifyCode (e.g. the link in another tab). */
+export const onSignIn = (fn) => signInListeners.push(fn);
 
 export async function verifyCode(email, token) {
   const { data, error } = await sb.auth.verifyOtp({ email, token, type: 'email' });
   if (error) throw error;
-  useUser(data.user);
+  if (!user) useUser(data.user); // the SIGNED_IN listener may have done it already
   await sync();
 }
 
@@ -193,8 +210,14 @@ let pullListeners = [];
 /** Called when a pull replaced the local state (the UI re-renders). */
 export const onPull = (fn) => pullListeners.push(fn);
 
-/** Push local changes, then fetch the server copy. */
-export async function sync() {
+/** Push local changes, then fetch the server copy. Only one runs at a time. */
+let syncing = null;
+export function sync() {
+  syncing ||= doSync().finally(() => { syncing = null; });
+  return syncing;
+}
+
+async function doSync() {
   if (!user || !sb) return;
   try {
     const first = !readSnap();

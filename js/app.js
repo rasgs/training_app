@@ -2014,16 +2014,18 @@ function renderLogin() {
     <h2>Sign in</h2>
     <form class="card stack" id="login-form" novalidate>
       ${login.sent ? `
-        <p style="margin:0">We emailed a code to <strong>${esc(login.email)}</strong>.</p>
+        <p style="margin:0">We emailed a sign-in link to <strong>${esc(login.email)}</strong>.
+          Open it on this device to sign in.</p>
+        <p class="small muted" style="margin:0">If the email has a code instead, enter it here.</p>
         <label class="field"><span>Code</span>
-          <input class="input" name="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]*" maxlength="10" required autofocus></label>
+          <input class="input" name="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]*" maxlength="10" required></label>
         <button class="btn primary block" ${login.busy ? 'disabled' : ''}>${login.busy ? 'Checking…' : 'Sign in'}</button>
         <button class="btn ghost block" type="button" data-login="back">Use another email</button>`
       : `
-        <p class="small muted" style="margin:0">Sign in or create an account with your email. We'll send you a code. No password needed.</p>
+        <p class="small muted" style="margin:0">Sign in or create an account with your email. We'll email you a sign-in link. No password needed.</p>
         <label class="field"><span>Email</span>
           <input class="input" name="email" type="email" autocomplete="email" value="${esc(login.email)}" required autofocus></label>
-        <button class="btn primary block" ${login.busy ? 'disabled' : ''}>${login.busy ? 'Sending…' : 'Send code'}</button>`}
+        <button class="btn primary block" ${login.busy ? 'disabled' : ''}>${login.busy ? 'Sending…' : 'Send sign-in link'}</button>`}
       ${login.error ? `<p class="small" style="margin:0;color:var(--danger)" role="alert">${esc(login.error)}</p>` : ''}
     </form>`;
 }
@@ -2063,6 +2065,9 @@ function showApp() {
   $('#tabs').hidden = false;
   render();
 }
+
+// Signed in from the emailed link in another tab.
+Sync.onSignIn(() => showApp());
 
 // A pull from the server replaced the data: redraw, unless a sheet or timer is open.
 Sync.onPull(() => { if (!ui.sheet && !ui.timer && !ui.cluster) render(); });

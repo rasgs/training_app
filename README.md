@@ -18,7 +18,7 @@ stored only in the browser (`localStorage`); use **Settings → Data → Export 
 
 ## Accounts and database (Supabase)
 
-With Supabase configured, users sign in with an emailed one-time code and their data is stored
+With Supabase configured, users sign in with an emailed link (or a one-time code, see below) and their data is stored
 in Postgres, one table per kind of record (see `supabase/schema.sql`). Row-level security
 limits each user to their own rows.
 
@@ -30,10 +30,13 @@ Setup:
 
 1. Create a project at [supabase.com](https://supabase.com).
 2. **SQL Editor → New query**: paste `supabase/schema.sql` and run it.
-3. **Authentication → Emails → Magic Link** template: include the code, e.g.
-   `<p>Your CaliTracker code: <strong>{{ .Token }}</strong></p>`. The app asks for the code instead of
-   using a link, because a link would open in the browser rather than the home-screen app.
-4. **Authentication → URL Configuration**: set the Site URL to where the app is hosted.
+3. **Authentication → URL Configuration**: set the Site URL to where the app is hosted, and add
+   every address you open the app from to **Redirect URLs** (e.g. `http://localhost:5173/**` and
+   `http://127.0.0.1:5173/**` for development). The emailed link sends the user back there.
+4. Optional: on the free plan the email templates can only be edited after setting up custom SMTP
+   (**Authentication → Emails → SMTP Settings**). If you do, add `{{ .Token }}` to both the
+   **Confirm signup** and **Magic Link** templates; users can then type the code instead of opening
+   the link, which matters for the iPhone home-screen app (links open in Safari, not the app).
 5. **Project Settings → API**: copy the project URL and the `anon` public key into `js/config.js`.
 
 The built-in email sender is rate-limited (a few emails per hour). Set up custom SMTP under
