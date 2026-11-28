@@ -1146,10 +1146,7 @@ function viewAccount() {
     <div class="card stack">
       <p style="margin:0">Signed in as <strong>${esc(u?.email || '')}</strong></p>
       <p class="small muted" style="margin:0" id="sync-status">${esc(syncLabel())}</p>
-      <div class="grid2">
-        <button class="btn" data-act="sync-now">Sync now</button>
-        <button class="btn danger" data-act="sign-out">Sign out</button>
-      </div>
+      <button class="btn danger block" data-act="sign-out">Sign out</button>
     </div>`;
 }
 
@@ -1705,7 +1702,6 @@ const actions = {
     a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 1000);
   },
-  'sync-now': () => Sync.sync(),
   'sign-out': async () => { if (await Sync.signOut()) location.reload(); },
   reset: () => {
     if (confirm('Erase all sessions, bands and progressions and start over? This cannot be undone.')) {
@@ -2069,8 +2065,11 @@ function showApp() {
 // Signed in from the emailed link in another tab.
 Sync.onSignIn(() => showApp());
 
-// A pull from the server replaced the data: redraw, unless a sheet or timer is open.
-Sync.onPull(() => { if (!ui.sheet && !ui.timer && !ui.cluster) render(); });
+// A pull from the server (or another tab) replaced the data: redraw, unless a
+// sheet or timer is open.
+const redraw = () => { if (!ui.sheet && !ui.timer && !ui.cluster) render(); };
+Sync.onPull(redraw);
+S.onExternalChange(redraw);
 Sync.onStatus(() => {
   const el = document.getElementById('sync-status');
   if (el) el.textContent = syncLabel();

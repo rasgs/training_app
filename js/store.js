@@ -132,6 +132,21 @@ export function replaceState(next, opts) {
 
 export function resetState() { replaceState(seed()); }
 
+// Another tab of the app saved: take its copy, so tabs never hold different
+// data (the sync layer would otherwise treat what this tab lacks as deleted).
+const externalListeners = [];
+export const onExternalChange = (fn) => externalListeners.push(fn);
+addEventListener('storage', (e) => {
+  if (!cacheKey || e.key !== cacheKey || !e.newValue) return;
+  try {
+    const next = JSON.parse(e.newValue);
+    if (!isValidState(next)) return;
+    for (const k of Object.keys(state)) delete state[k];
+    Object.assign(state, next);
+    for (const fn of externalListeners) fn();
+  } catch { /* ignore */ }
+});
+
 // ---------- lookups ----------
 export const exById = (id) => state.exercises.find((e) => e.id === id);
 export const bandById = (id) => state.bands.find((b) => b.id === id);

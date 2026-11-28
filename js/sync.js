@@ -12,6 +12,9 @@ const SUPABASE_JS = 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/+
 const LOCAL_KEY = 'calisthenics-log-v1'; // no-account mode (the pre-database storage key)
 const PAGE = 1000; // Supabase returns at most 1000 rows per request
 
+// Debug log: localStorage.setItem('calitracker:debug', '1') and reload.
+const dbg = (...a) => { try { if (localStorage.getItem('calitracker:debug')) console.debug('[sync]', ...a); } catch { /* ignore */ } };
+
 let sb = null;
 let user = null;
 let snapKey = null;
@@ -40,6 +43,11 @@ const writeSnap = (s) => { try { localStorage.setItem(snapKey, JSON.stringify(s)
  */
 export async function start() {
   if (!enabled()) { S.loadLocal(LOCAL_KEY); return 'local'; }
+  // Logins are stored per address, and the sign-in link returns to localhost.
+  if (location.hostname === '127.0.0.1') {
+    location.replace(location.href.replace('//127.0.0.1', '//localhost'));
+    return new Promise(() => {}); // the page is reloading
+  }
   try {
     const timeout = new Promise((_, no) => setTimeout(() => no(new Error('timeout')), 8000));
     const { createClient } = await Promise.race([import(SUPABASE_JS), timeout]);
@@ -73,6 +81,7 @@ function useUser(u) {
   localStorage.setItem('calitracker:last-email', u.email || '');
   snapKey = `calitracker:${u.id}:snapshot`;
   S.loadLocal(`calitracker:${u.id}:state`);
+  listenForChanges();
 }
 
 // ---------- login with a one-time email code ----------
@@ -101,6 +110,7 @@ export async function signOut() {
   await flush().catch(() => {});
   const dirty = isDirty();
   if (dirty && !confirm('Some changes have not reached the server yet and will be lost. Sign out anyway?')) return false;
+  if (channel) { await sb.removeChannel(channel); channel = null; }
   await sb.auth.signOut({ scope: 'local' });
   localStorage.removeItem(`calitracker:${user.id}:state`);
   localStorage.removeItem(snapKey);
@@ -130,43 +140,48 @@ function isDirty() {
 }
 
 /** Push every local change the server hasn't confirmed yet. */
-export async function flush() {
+export function flush() {
   if (flushing) { again = true; return flushing; }
-  flushing = (async () => {
-    try {
-      do {
-        again = false;
-        const snap = readSnap();
-        if (!snap) return;
-        const { upserts, deletes } = diff(toRows(S.state), snap);
-        if (!Object.keys(upserts).length && !Object.keys(deletes).length) continue;
-        setStatus('syncing');
-        // Children first for deletes, parents first for upserts. The snapshot is
-        // updated after each table so a failure part-way resumes correctly.
-        for (const t of [...TABLES].reverse()) {
-          if (!deletes[t]) continue;
-          await deleteRows(t, deletes[t]);
-          for (const k of deletes[t]) delete snap[t][k];
-          writeSnap(snap);
-        }
-        for (const t of TABLES) {
-          if (!upserts[t]) continue;
-          const { error } = await sb.from(t).upsert(upserts[t]);
-          if (error) throw error;
-          for (const row of upserts[t]) snap[t][keyOf(t, row)] = row;
-          writeSnap(snap);
-        }
-      } while (again);
-      clearTimeout(retry);
-      setStatus('synced');
-    } catch (e) {
-      fail(e);
-      throw e;
-    } finally {
-      flushing = null;
-    }
-  })();
+  // .finally runs after `flushing` is assigned, even when there is nothing to
+  // push and doFlush finishes at once.
+  flushing = doFlush().finally(() => { flushing = null; });
   return flushing;
+}
+
+async function doFlush() {
+  try {
+    do {
+      again = false;
+      const snap = readSnap();
+      if (!snap) return;
+      const { upserts, deletes } = diff(toRows(S.state), snap);
+      dbg('flush', { upserts: Object.fromEntries(Object.entries(upserts).map(([t, r]) => [t, r.length])),
+        deletes: Object.fromEntries(Object.entries(deletes).map(([t, r]) => [t, r.length])) });
+      if (!Object.keys(upserts).length && !Object.keys(deletes).length) continue;
+      setStatus('syncing');
+      // Children first for deletes, parents first for upserts. The snapshot is
+      // updated after each table so a failure part-way resumes correctly.
+      for (const t of [...TABLES].reverse()) {
+        if (!deletes[t]) continue;
+        await deleteRows(t, deletes[t]);
+        for (const k of deletes[t]) delete snap[t][k];
+        writeSnap(snap);
+      }
+      for (const t of TABLES) {
+        if (!upserts[t]) continue;
+        const { error } = await sb.from(t).upsert(upserts[t]);
+        dbg('upsert', t, upserts[t].length, error?.message || 'ok');
+        if (error) throw error;
+        for (const row of upserts[t]) snap[t][keyOf(t, row)] = row;
+        writeSnap(snap);
+      }
+    } while (again);
+    clearTimeout(retry);
+    setStatus('synced');
+  } catch (e) {
+    fail(e);
+    throw e;
+  }
 }
 
 async function deleteRows(t, keys) {
@@ -195,6 +210,38 @@ function fail(e) {
   retry = setTimeout(() => sync(), 30_000);
 }
 
+// ---------- live updates ----------
+// Supabase Realtime tells us when this user's rows change (on another device,
+// or our own pushes echoing back); a short while later we pull. A pull that
+// finds nothing new changes nothing, so the echoes are harmless.
+let channel = null;
+let pullTimer = null;
+
+function listenForChanges() {
+  if (!sb || channel) return;
+  channel = sb.channel(`user-${user.id}`);
+  for (const table of TABLES) {
+    channel.on('postgres_changes', { event: '*', schema: 'public', table, filter: `user_id=eq.${user.id}` },
+      (p) => { dbg('realtime', p.table, p.eventType); schedulePull(); });
+  }
+  let wasDown = false;
+  channel.subscribe((state, err) => {
+    dbg('channel', state, err?.message || '');
+    if (state !== 'SUBSCRIBED') {
+      if (!wasDown) console.debug('[sync] live updates unavailable:', state, err?.message || '');
+      wasDown = true;
+      return;
+    }
+    // Back after a disconnect: catch up on what we missed (not on every rejoin).
+    if (wasDown) { wasDown = false; schedulePull(); }
+  });
+}
+
+function schedulePull() {
+  clearTimeout(pullTimer);
+  pullTimer = setTimeout(() => sync(), 1500);
+}
+
 // ---------- pulling ----------
 async function fetchAll(t) {
   const rows = [];
@@ -218,6 +265,7 @@ export function sync() {
 }
 
 async function doSync() {
+  dbg('sync start', new Error().stack.split('\n').slice(2, 4).join(' | ').replace(/\s+/g, ' '));
   if (!user || !sb) return;
   try {
     const first = !readSnap();
@@ -233,8 +281,13 @@ async function doSync() {
       return;
     }
     // Something was edited while we were fetching: push it first, pull next time.
-    if (!first && JSON.stringify(toRows(S.state)) !== before) { schedulePush(); setStatus('synced'); return; }
+    if (!first && JSON.stringify(toRows(S.state)) !== before) { dbg('edited during pull, skip'); schedulePush(); setStatus('synced'); return; }
+    // Never let a pull overwrite changes that haven't reached the server.
+    if (!first && isDirty()) { dbg('unpushed changes, skip pull'); schedulePush(); setStatus('syncing'); return; }
     const next = fromRows(rows);
+    const nextRows = toRows(next);
+    if (JSON.stringify(nextRows) === before) { dbg('pull: no changes'); writeSnap(nextRows); setStatus('synced'); return; }
+    dbg('pull: replacing local state', { sessions: next.sessions.length, localSessions: S.state.sessions.length });
     S.replaceState(next, { silent: true });
     writeSnap(toRows(S.state));
     setStatus('synced');

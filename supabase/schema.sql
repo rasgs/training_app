@@ -147,17 +147,20 @@ end $$;
 -- don't check ownership).
 create function public.check_parent_owner() returns trigger
 language plpgsql security definer set search_path = '' as $$
+declare
+  r jsonb := to_jsonb(new);
 begin
-  if tg_table_name in ('session_exercises', 'sets') and not exists (
-       select 1 from public.sessions where id = new.session_id and user_id = new.user_id) then
-    raise exception 'session % not found', new.session_id;
+  if r ? 'session_id' and not exists (
+       select 1 from public.sessions where id = (r->>'session_id')::uuid and user_id = new.user_id) then
+    raise exception 'session % not found', r->>'session_id';
   end if;
-  if tg_table_name = 'workout_items' and not exists (
-       select 1 from public.workouts where id = new.workout_id and user_id = new.user_id) then
-    raise exception 'workout % not found', new.workout_id;
+  if r ? 'workout_id' and not exists (
+       select 1 from public.workouts where id = (r->>'workout_id')::uuid and user_id = new.user_id) then
+    raise exception 'workout % not found', r->>'workout_id';
   end if;
-  if not exists (select 1 from public.exercises where id = new.exercise_id and user_id = new.user_id) then
-    raise exception 'exercise % not found', new.exercise_id;
+  if not exists (
+       select 1 from public.exercises where id = (r->>'exercise_id')::uuid and user_id = new.user_id) then
+    raise exception 'exercise % not found', r->>'exercise_id';
   end if;
   return new;
 end $$;
@@ -170,3 +173,8 @@ create trigger check_owner before insert or update on public.manual_prs
   for each row execute function public.check_parent_owner();
 create trigger check_owner before insert or update on public.workout_items
   for each row execute function public.check_parent_owner();
+
+-- ---------- live updates (Supabase Realtime) ----------
+alter publication supabase_realtime add table
+  public.user_settings, public.bands, public.exercises, public.sessions, public.session_exercises,
+  public.sets, public.manual_prs, public.workouts, public.workout_items;

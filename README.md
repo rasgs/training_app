@@ -10,7 +10,8 @@ assistance**, and by **holding longer** or doing more reps. CaliTracker logs exa
 python3 serve.py
 ```
 
-Open http://127.0.0.1:5173. To use it on your phone over the same Wi-Fi:
+Open http://localhost:5173 (always use `localhost`, not `127.0.0.1`: browsers keep the login and
+local data separately for each address). To use it on your phone over the same Wi-Fi:
 `python3 serve.py --host 0.0.0.0`, then open `http://<your-mac-ip>:5173` and "Add to Home Screen".
 
 There are no dependencies and no build step. Without a Supabase project configured, data is
@@ -31,8 +32,8 @@ Setup:
 1. Create a project at [supabase.com](https://supabase.com).
 2. **SQL Editor → New query**: paste `supabase/schema.sql` and run it.
 3. **Authentication → URL Configuration**: set the Site URL to where the app is hosted, and add
-   every address you open the app from to **Redirect URLs** (e.g. `http://localhost:5173/**` and
-   `http://127.0.0.1:5173/**` for development). The emailed link sends the user back there.
+   every address you open the app from to **Redirect URLs** (e.g. `http://localhost:5173/**` for
+   development). The emailed link sends the user back there.
 4. Optional: on the free plan the email templates can only be edited after setting up custom SMTP
    (**Authentication → Emails → SMTP Settings**). If you do, add `{{ .Token }}` to both the
    **Confirm signup** and **Magic Link** templates; users can then type the code instead of opening

@@ -28,7 +28,10 @@ def main():
     port = int(args[0]) if args else 5173
     handler = partial(NoCacheHandler, directory=str(Path(__file__).parent))
     with http.server.ThreadingHTTPServer((host, port), handler) as httpd:
-        print(f"CaliTracker running at http://{host}:{port}")
+        # Use "localhost" (not 127.0.0.1): browsers keep logins per address, and
+        # the emailed sign-in link comes back to localhost.
+        shown = "localhost" if host == "127.0.0.1" else host
+        print(f"CaliTracker running at http://{shown}:{port}")
         httpd.serve_forever()
 
 
