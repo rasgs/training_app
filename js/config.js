@@ -8,4 +8,4 @@ export const SUPABASE_ANON_KEY = 'sb_publishable_pp57-SKSZyjrv3n4JfMSQQ_R4okq03D
 // "Sign in with …" buttons on the login screen, in this order. Each provider
 // must be turned on in Supabase → Authentication → Sign In / Providers first.
 // Supported here: 'apple', 'google'.
-export const SIGN_IN_PROVIDERS = ['apple'];
+export const SIGN_IN_PROVIDERS = ['apple', 'google'];

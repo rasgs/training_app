@@ -6,7 +6,7 @@
 //   copy is used whenever there is one.
 // - Supabase (the database and login): never cached; the app's own sync layer
 //   handles being offline.
-const CACHE = 'calitracker-v5';
+const CACHE = 'calitracker-v6';
 const SHELL = [
   './',
   'index.html',
