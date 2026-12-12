@@ -1200,7 +1200,8 @@ function viewData() {
           <label class="btn" style="cursor:pointer">Restore backup<input type="file" accept="application/json,.json" hidden data-import></label>
         </div>`}
       <button class="btn danger block" data-act="reset">Reset all data</button>
-    </div>`;
+    </div>
+    <p class="small muted legal-links"><a href="about.html">About CaliTracker</a> · <a href="privacy.html">Privacy policy</a></p>`;
 }
 
 // ---------- sheet rendering ----------
@@ -2095,7 +2096,8 @@ function renderLogin() {
         <button class="btn primary block" ${login.busy ? 'disabled' : ''}>${login.busy ? 'Sending…' : 'Send login code'}</button>
         ${providerButtons()}`}
       ${login.error ? `<p class="small" style="margin:0;color:var(--danger)" role="alert">${esc(login.error)}</p>` : ''}
-    </form>`;
+    </form>
+    <p class="small muted legal-links">New here? <a href="about.html">What is CaliTracker?</a> · <a href="privacy.html">Privacy policy</a></p>`;
 }
 
 const PROVIDERS = {

@@ -605,3 +605,7 @@ li.swipe:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px;
 .btn-apple svg, .btn-google svg { width: 17px; height: 17px; }
 .btn-apple { background: #fff; color: #000; border-color: #fff; }
 .btn-google { background: #fff; color: #1f1f1f; border-color: #fff; }
+
+/* About / privacy links under the login form and in Settings */
+.legal-links { text-align: center; margin: 14px 0 0; }
+.legal-links a { color: var(--muted); }
