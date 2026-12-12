@@ -20,6 +20,7 @@ const ui = {
   optsOpen: new Set(),     // exercise cards with 'More options' open
   lastDeleted: null,       // for undoing a swiped-away set
   skillsOpen: new Set(),  // expanded groups in Settings → Skills (all folded by default)
+  bandOpen: new Set(), // bands with size/kg fields shown in Settings → Bands
   drafts: {},          // exId -> { level, bands[], bandMode, value, addedKg } for the active session
   sheet: null,         // { type, id }
   timer: null,         // hold timer state
@@ -795,22 +796,27 @@ function viewBands() {
   const bands = [...state.bands].sort((a, b) => (a.widthMm || 0) - (b.widthMm || 0));
   return `
     <div class="spread view-head"><h2>Band inventory</h2><button class="btn sm" data-act="add-band">+ Band</button></div>
-    <p class="small muted" style="margin-top:0">Color and width identify the band. The kg range is used to rank assisted sets
-      (lighter assist = progress). Combine several bands when logging.</p>
-    ${bands.map((b) => `
-      <div class="card">
-        <div class="band-row">
-          <input type="color" value="${esc(b.color)}" data-band="${b.id}" data-field="color" aria-label="Band color">
-          <input class="input" value="${esc(b.name)}" data-band="${b.id}" data-field="name" aria-label="Band name">
-          <button class="icon-btn plain" data-act="del-band" data-id="${b.id}" aria-label="Delete band">×</button>
-        </div>
-        <div class="band-visual">${swatch(b)}</div>
-        <div class="grid3" style="margin-top:10px">
-          <label class="field"><span>Width mm</span><input class="input num" type="number" min="1" inputmode="decimal" value="${esc(b.widthMm)}" data-band="${b.id}" data-field="widthMm"></label>
-          <label class="field"><span>Min kg</span><input class="input num" type="number" min="0" inputmode="decimal" value="${esc(b.minKg)}" data-band="${b.id}" data-field="minKg"></label>
-          <label class="field"><span>Max kg</span><input class="input num" type="number" min="0" inputmode="decimal" value="${esc(b.maxKg)}" data-band="${b.id}" data-field="maxKg"></label>
-        </div>
-      </div>`).join('') || '<div class="empty">No bands yet.</div>'}`;
+    ${bands.length ? `<div class="card band-list">${bands.map((b) => {
+      const open = ui.bandOpen.has(b.id);
+      const kg = b.minKg != null || b.maxKg != null ? `${esc(b.minKg ?? '?')}–${esc(b.maxKg ?? '?')} kg` : '';
+      return `
+        <div class="band-item">
+          <div class="band-row">
+            <input type="color" value="${esc(b.color)}" data-band="${b.id}" data-field="color" aria-label="Band color">
+            <input class="input" value="${esc(b.name)}" data-band="${b.id}" data-field="name" aria-label="Band name">
+            <button class="band-more" data-act="band-toggle" data-id="${b.id}" aria-expanded="${open}" aria-label="${open ? 'Hide' : 'Show'} size and kg">
+              <span class="small muted">${kg}</span><span class="pick-chev">▾</span></button>
+          </div>
+          ${open ? `
+            <div class="grid3 band-fields">
+              <label class="field"><span>Width mm</span><input class="input num" type="number" min="1" inputmode="decimal" value="${esc(b.widthMm)}" data-band="${b.id}" data-field="widthMm"></label>
+              <label class="field"><span>Min kg</span><input class="input num" type="number" min="0" inputmode="decimal" value="${esc(b.minKg)}" data-band="${b.id}" data-field="minKg"></label>
+              <label class="field"><span>Max kg</span><input class="input num" type="number" min="0" inputmode="decimal" value="${esc(b.maxKg)}" data-band="${b.id}" data-field="maxKg"></label>
+            </div>
+            <button class="btn sm danger" data-act="del-band" data-id="${b.id}">Delete band</button>` : ''}
+        </div>`;
+    }).join('')}</div>` : '<div class="empty">No bands yet.</div>'}
+    <p class="small muted">The kg range ranks assisted sets: a lighter band means progress. Tap the kg range to change a band's size and kg.</p>`;
 }
 
 // ---------- History ----------
@@ -926,19 +932,25 @@ function viewHistory() {
 // ---------- Edit a logged set (long-press) ----------
 function sheetSetEdit(key) {
   const [sessionId, setId] = String(key).split('|');
-  const sess = state.sessions.find((x) => x.id === sessionId);
-  const set = sess?.sets.find((x) => x.id === setId);
+  const isNew = sessionId === 'new';
+  const sess = isNew ? S.activeSession() : state.sessions.find((x) => x.id === sessionId);
+  let set = sess?.sets.find((x) => x.id === setId);
+  if (isNew && sess && S.exById(setId)) {
+    // A set about to be logged: start from the draft (last set's values).
+    const d = draftFor(setId);
+    set = { exId: setId, value: Number(d.value) || 1, level: d.level, bands: [...d.bands], addedKg: d.addedKg || 0, tempo: d.tempo || null };
+  }
   const ex = set && S.exById(set.exId);
   if (!ex) return '';
-  const n = sess.sets.filter((x) => x.exId === ex.id).indexOf(set) + 1;
+  const n = isNew ? sess.sets.filter((x) => x.exId === ex.id).length + 1 : sess.sets.filter((x) => x.exId === ex.id).indexOf(set) + 1;
   const bands = [...state.bands].sort((a, b) => (a.widthMm || 0) - (b.widthMm || 0));
   const unitWord = ex.kind === 'static' ? 'Seconds' : 'Reps';
   return `
     <div class="sheet-head">
-      <div><h2>${esc(ex.name)}</h2><div class="small muted">Set ${n} · ${esc(fmtDate(sess.startedAt))}</div></div>
+      <div><h2>${esc(ex.name)}</h2><div class="small muted">${isNew ? `Log set ${n}` : `Set ${n} · ${esc(fmtDate(sess.startedAt))}`}</div></div>
       <button class="icon-btn" data-act="close-sheet" aria-label="Close">×</button>
     </div>
-    <form class="stack" id="set-form" data-session="${sessionId}" data-set="${setId}">
+    <form class="stack" id="set-form" data-session="${sessionId}" data-set="${setId}" ${isNew ? 'data-new' : ''}>
       <div class="field"><span>${unitWord}</span>
         <div class="counter">
           <button type="button" data-act="pf-adj" data-d="-1" aria-label="Less">−</button>
@@ -946,7 +958,7 @@ function sheetSetEdit(key) {
           <button type="button" data-act="pf-adj" data-d="1" aria-label="More">+</button>
         </div>
       </div>
-      ${set.cluster ? `<p class="small muted" style="margin:0">Cluster ${set.cluster.join(' + ')}. Changing the total makes it a normal set.</p>` : ''}
+      ${isNew ? '' : set.cluster ? `<p class="small muted" style="margin:0">Cluster ${set.cluster.join(' + ')}. Changing the total makes it a normal set.</p>` : ''}
       <label class="field"><span>Progression level</span>
         <select class="input" name="level">${ex.levels.map((name, i) => `<option value="${i}" ${i === set.level ? 'selected' : ''}>${esc(name)}</option>`).join('')}</select></label>
       ${ex.allowBands !== false || set.bands.length ? `
@@ -962,10 +974,11 @@ function sheetSetEdit(key) {
           <select class="input" name="tempo"><option value="">Standard</option>
             ${Object.entries(TEMPOS).map(([k, label]) => `<option value="${k}" ${set.tempo === k ? 'selected' : ''}>${label}</option>`).join('')}
           </select></label>` : ''}
+      ${isNew ? `<button class="btn primary big block" type="submit">Log set</button>` : `
       <div class="grid2">
         <button class="btn danger big" type="button" data-act="set-edit-delete" data-session="${sessionId}" data-set="${setId}">Delete set</button>
         <button class="btn primary big" type="submit">Save</button>
-      </div>
+      </div>`}
     </form>`;
 }
 
@@ -1153,16 +1166,23 @@ function viewAccount() {
 function viewData() {
   return `
     ${viewAccount()}
-    <h2>Rest timer & backup</h2>
+    <h2>Rest timer</h2>
     <div class="card stack">
       <label class="toggle"><input type="checkbox" data-setting="restOn" ${state.restOn !== false ? 'checked' : ''}><span>Rest timer after each set</span></label>
       <label class="field" ${state.restOn === false ? 'hidden' : ''}><span>Rest time (seconds)</span>
         <input class="input num" type="number" min="5" step="15" inputmode="numeric" value="${esc(state.restSeconds ?? 90)}" data-setting="restSeconds"></label>
-      <div class="grid2">
-        <button class="btn" data-act="export">Export JSON</button>
-        <label class="btn" style="cursor:pointer">Import JSON<input type="file" accept="application/json,.json" hidden data-import></label>
-      </div>
-      <p class="small muted" style="margin:0">${Sync.currentUser() ? 'Your data is saved to your account.' : 'Data lives only in this browser. Export regularly to keep a backup.'}</p>
+    </div>
+    <h2>Your data</h2>
+    <div class="card stack">
+      ${Sync.currentUser() ? `
+        <p class="small muted" style="margin:0">Everything is saved to your account automatically.</p>
+        <button class="btn block" data-act="export">Download a copy</button>`
+      : `
+        <p class="small muted" style="margin:0">Your data is only stored in this browser. Download a backup now and then.</p>
+        <div class="grid2">
+          <button class="btn" data-act="export">Download backup</button>
+          <label class="btn" style="cursor:pointer">Restore backup<input type="file" accept="application/json,.json" hidden data-import></label>
+        </div>`}
       <button class="btn danger block" data-act="reset">Reset all data</button>
     </div>`;
 }
@@ -1199,6 +1219,20 @@ function renderSheet() {
 }
 
 function openSheet(type, id) { ui.sheet = { type, id }; renderSheet(); }
+
+// The on-screen keyboard (iOS especially) covers the bottom of the page without
+// resizing it. Fit the sheet overlay to the visible area so search results and
+// form fields stay above the keyboard.
+function fitSheetToViewport() {
+  const vv = window.visualViewport, wrap = $('#sheet');
+  if (!vv || !wrap) return;
+  wrap.style.top = `${vv.offsetTop}px`;
+  wrap.style.height = `${vv.height}px`;
+  wrap.style.bottom = 'auto';
+}
+window.visualViewport?.addEventListener('resize', fitSheetToViewport);
+window.visualViewport?.addEventListener('scroll', fitSheetToViewport);
+fitSheetToViewport();
 function closeSheet() { ui.sheet = null; renderSheet(); }
 
 // ---------- topbar ----------
@@ -1531,8 +1565,8 @@ const actions = {
   'pick-ex': (el) => {
     if (!S.activeSession()) S.startSession();
     S.addExerciseToSession(el.dataset.id); ui.exCollapsed.delete(el.dataset.id); ui.tab = 'workout';
-    render();
-    openSheet('plan', el.dataset.id);
+    ui.sheet = null; render();
+    toast(`Added ${S.exById(el.dataset.id)?.name || 'exercise'}. Tap + to log a set.`);
   },
   'remove-ex': (el) => {
     const s = S.activeSession();
@@ -1595,6 +1629,11 @@ const actions = {
   'skills-group': (el) => { const g = el.dataset.g; ui.skillsOpen.has(g) ? ui.skillsOpen.delete(g) : ui.skillsOpen.add(g); render(); },
   'toggle-archived': () => { ui.showArchived = !ui.showArchived; render(); },
   'close-sheet': () => closeSheet(),
+  'band-toggle': (el) => {
+    const id = el.dataset.id;
+    if (ui.bandOpen.has(id)) ui.bandOpen.delete(id); else ui.bandOpen.add(id);
+    render();
+  },
   'add-band': () => {
     state.bands.push({ id: S.uid(), name: 'New band', color: '#ff9f1c', widthMm: 10, minKg: 5, maxKg: 12 });
     S.save(); render();
@@ -1646,7 +1685,12 @@ const actions = {
   },
   'ex-detail': (el) => openSheet('exdetail', el.dataset.id),
   'set-do': (el) => completeSet(el.dataset.id),
-  'set-add': (el) => completeSet(el.dataset.id),
+  'set-add': (el) => {
+    // Without a plan, ask what was done for this one set (holds still use the timer).
+    const ex = S.exById(el.dataset.id);
+    if (!planOf(ex.id) && ex.kind === 'reps') { ui.sheetReturn = null; openSheet('setedit', `new|${ex.id}`); return; }
+    completeSet(el.dataset.id);
+  },
   'set-edit': (el) => {
     ui.sheetReturn = ui.sheet ? { ...ui.sheet } : null;
     openSheet('setedit', `${el.dataset.session}|${el.dataset.set}`);
@@ -1886,6 +1930,16 @@ document.addEventListener('submit', (e) => {
     };
     if (f.addedKg) patch.addedKg = f.addedKg.value;
     if (f.tempo) patch.tempo = f.tempo.value;
+    if (f.hasAttribute('data-new')) {
+      if (!(Number(patch.value) > 0)) { alert('Enter how many you did.'); return; }
+      const exId = f.dataset.set, d = draftFor(exId);
+      Object.assign(d, { value: Number(patch.value), level: Number(patch.level), bands: patch.bands,
+        addedKg: Number(patch.addedKg) || 0, tempo: patch.tempo || null });
+      ui.sheet = null;
+      logAndCelebrate(exId, { ...d });
+      render();
+      return;
+    }
     if (!(Number(patch.value) > 0)) { alert('Enter a value above 0, or use Delete set.'); return; }
     S.updateSet(f.dataset.session, f.dataset.set, patch);
     ui.sheet = ui.sheetReturn; ui.sheetReturn = null;
