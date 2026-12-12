@@ -2073,7 +2073,7 @@ setInterval(() => { updateTopbar(); if (ui.rest && !ui.rest.done && !ui.rest.pau
 setInterval(() => { holdCheck(); clusterCheck(); }, 250);
 
 // ================= LOGIN & STARTUP =================
-const login = { email: '', sent: false, busy: false, error: '' };
+const login = { email: '', sent: false, busy: false, error: '', via: '' }; // via: 'apple'/'google' while that sign-in is open
 
 function renderLogin() {
   $('#tabs').hidden = true;
@@ -2092,8 +2092,8 @@ function renderLogin() {
       : `
         <p class="small muted" style="margin:0">Sign in or create an account with your email. We'll email you a login code. No password needed.</p>
         <label class="field"><span>Email</span>
-          <input class="input" name="email" type="email" autocomplete="email" value="${esc(login.email)}" required autofocus></label>
-        <button class="btn primary block" ${login.busy ? 'disabled' : ''}>${login.busy ? 'Sending…' : 'Send login code'}</button>
+          <input class="input" name="email" type="email" autocomplete="email" value="${esc(login.email)}" required ${Sync.NATIVE ? '' : 'autofocus'}></label>
+        <button class="btn primary block" ${login.busy ? 'disabled' : ''}>${login.busy && !login.via ? 'Sending…' : 'Send login code'}</button>
         ${providerButtons()}`}
       ${login.error ? `<p class="small" style="margin:0;color:var(--danger)" role="alert">${esc(login.error)}</p>` : ''}
     </form>
@@ -2117,11 +2117,16 @@ function providerButtons() {
 document.addEventListener('click', async (e) => {
   const prov = e.target.closest('[data-provider]');
   if (prov) {
-    Object.assign(login, { busy: true, error: '' });
+    // Close the keyboard first: in the iOS app a sheet opening over it can leave the page shifted.
+    document.activeElement?.blur?.();
+    Object.assign(login, { busy: true, error: '', via: prov.dataset.provider });
     renderLogin();
-    try { await Sync.signInWith(prov.dataset.provider); return; } // the page leaves for Apple/Google
-    catch (err) { login.error = err.message || String(err); }
-    login.busy = false;
+    try {
+      // On the web the page leaves for Apple/Google; in the app, onSignIn has
+      // shown the app by the time this resolves, unless the user cancelled.
+      if (await Sync.signInWith(prov.dataset.provider) || Sync.currentUser()) return;
+    } catch (err) { login.error = err.message || String(err); }
+    Object.assign(login, { busy: false, via: '' });
     renderLogin();
     return;
   }
@@ -2161,8 +2166,14 @@ function showApp() {
   if (Sync.takeWelcome()) openSheet('welcome');
 }
 
-// Signed in from the emailed link in another tab.
-Sync.onSignIn(() => showApp());
+// Signed in from the emailed link in another tab, or (in the iOS app) through
+// Apple, Google or a link that opened the app.
+Sync.onSignIn(() => { Object.assign(login, { busy: false, error: '', via: '' }); showApp(); });
+Sync.onSignInError((msg) => {
+  if (Sync.currentUser()) return;
+  Object.assign(login, { busy: false, error: msg, via: '' });
+  renderLogin();
+});
 
 // A pull from the server (or another tab) replaced the data: redraw, unless a
 // sheet or timer is open.
@@ -2175,7 +2186,8 @@ Sync.onStatus(() => {
 });
 
 // Offline support and "Add to Home Screen" (service workers need https or localhost).
-if ('serviceWorker' in navigator && window.isSecureContext) {
+// Not in the iOS app: its files are already on the device.
+if ('serviceWorker' in navigator && window.isSecureContext && !Sync.NATIVE) {
   navigator.serviceWorker.register('./sw.js').catch(() => { /* still works online */ });
 }
 

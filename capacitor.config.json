@@ -1,0 +1,9 @@
+{
+  "appId": "com.rasmusgs.calitracker",
+  "appName": "CaliTracker",
+  "webDir": "www",
+  "ios": {
+    "contentInset": "never",
+    "scheme": "CaliTracker"
+  }
+}

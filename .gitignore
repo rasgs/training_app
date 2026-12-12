@@ -5,3 +5,7 @@ __pycache__/
 
 # Apple sign-in keys
 *.p8
+
+# Capacitor (iOS app): dependencies and the copied web build (ios/.gitignore covers the Xcode side)
+node_modules/
+www/

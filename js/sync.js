@@ -12,6 +12,14 @@ const SUPABASE_JS = 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/+
 const LOCAL_KEY = 'calisthenics-log-v1'; // no-account mode (the pre-database storage key)
 const PAGE = 1000; // Supabase returns at most 1000 rows per request
 
+// Inside the iOS app (Capacitor) the page is capacitor://localhost, which no
+// web sign-in can redirect back to. There, Apple uses the native sheet, and
+// Google and emailed links come back through the app's own URL scheme.
+const cap = window.Capacitor;
+export const NATIVE = !!cap?.isNativePlatform?.();
+const APP_CALLBACK = 'com.rasmusgs.calitracker://login-callback';
+const redirectUrl = () => (NATIVE ? APP_CALLBACK : location.origin + location.pathname);
+
 // Debug log: localStorage.setItem('calitracker:debug', '1') and reload.
 const dbg = (...a) => { try { if (localStorage.getItem('calitracker:debug')) console.debug('[sync]', ...a); } catch { /* ignore */ } };
 
@@ -45,7 +53,7 @@ const writeSnap = (s) => { try { localStorage.setItem(snapKey, JSON.stringify(s)
 export async function start() {
   if (!enabled()) { S.loadLocal(LOCAL_KEY); return 'local'; }
   // Logins are stored per address, and the sign-in link returns to localhost.
-  if (location.hostname === '127.0.0.1') {
+  if (!NATIVE && location.hostname === '127.0.0.1') {
     location.replace(location.href.replace('//127.0.0.1', '//localhost'));
     return new Promise(() => {}); // the page is reloading
   }
@@ -54,7 +62,10 @@ export async function start() {
     const { createClient } = await Promise.race([import(SUPABASE_JS), timeout]);
     // detectSessionInUrl: opening the emailed sign-in link lands here with the
     // session in the URL, and getSession() below picks it up.
-    sb = createClient(SUPABASE_URL, SUPABASE_ANON_KEY, { auth: { detectSessionInUrl: true, persistSession: true } });
+    // In the app, PKCE: the URL that comes back carries a one-time code that only
+    // this app (which holds the matching verifier) can exchange for a session.
+    sb = createClient(SUPABASE_URL, SUPABASE_ANON_KEY, { auth: {
+      detectSessionInUrl: !NATIVE, persistSession: true, flowType: NATIVE ? 'pkce' : 'implicit' } });
   } catch {
     // Offline before the library was ever cached: use the last signed-in cache if any.
     const last = localStorage.getItem('calitracker:last-user');
@@ -67,6 +78,7 @@ export async function start() {
     signInError = back.get('error_description').replace(/\+/g, ' ');
     history.replaceState(null, '', location.pathname);
   }
+  if (NATIVE) await listenForAppLinks();
   const { data } = await sb.auth.getSession(); // reads the stored session, works offline
   // Signed in from the link in another tab: switch this tab over too.
   sb.auth.onAuthStateChange((event, session) => {
@@ -110,7 +122,7 @@ function useUser(u) {
 export async function sendCode(email) {
   // The link in the email brings the user back to this page (it must be listed
   // under Authentication → URL Configuration → Redirect URLs).
-  const emailRedirectTo = location.origin + location.pathname;
+  const emailRedirectTo = redirectUrl();
   const { error } = await sb.auth.signInWithOtp({ email, options: { shouldCreateUser: true, emailRedirectTo } });
   if (error) throw error;
 }
@@ -131,11 +143,91 @@ let signInError = '';
 /** An error from a "Sign in with …" round trip, once. */
 export function takeSignInError() { const e = signInError; signInError = ''; return e; }
 
-/** Sign in with Apple or Google: leaves the page and comes back signed in. */
+/**
+ * Sign in with Apple or Google. On the web this leaves the page (resolves true)
+ * and comes back signed in. In the app it resolves once the user is signed in
+ * (onSignIn listeners have run) or gave up (resolves false, no error).
+ */
 export async function signInWith(provider) {
-  const { error } = await sb.auth.signInWithOAuth({ provider, options: { redirectTo: location.origin + location.pathname } });
+  if (NATIVE && provider === 'apple') return signInWithAppleNative();
+  if (NATIVE) return signInInBrowser(provider);
+  const { error } = await sb.auth.signInWithOAuth({ provider, options: { redirectTo: redirectUrl() } });
   if (error) throw error;
+  return true;
 }
+
+// ---------- sign-in inside the iOS app ----------
+async function sha256Hex(text) {
+  const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
+  return [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+// Apple's own sheet (Face ID), then Supabase checks Apple's token. Apple gets the
+// hash of a random nonce and Supabase the nonce itself, so a token can't be replayed.
+async function signInWithAppleNative() {
+  const nonce = [...crypto.getRandomValues(new Uint8Array(16))].map((b) => b.toString(16).padStart(2, '0')).join('');
+  let res;
+  try {
+    res = await cap.Plugins.AppleSignIn.authorize({ nonce: await sha256Hex(nonce) });
+  } catch (e) {
+    if (e?.code === 'CANCELLED') return false;
+    throw e;
+  }
+  const { error } = await sb.auth.signInWithIdToken({ provider: 'apple', token: res.identityToken, nonce });
+  if (error) throw error;
+  return true; // the SIGNED_IN listener has switched to the account
+}
+
+// Google (and any other OAuth provider) in an in-app Safari sheet. Supabase
+// sends the browser back to com.rasmusgs.calitracker://login-callback?code=…,
+// iOS hands that URL to the app (appUrlOpen), and handleAppLink signs in.
+let browserDone = null;
+let linkArrived = false;
+async function signInInBrowser(provider) {
+  const { data, error } = await sb.auth.signInWithOAuth({ provider, options: { redirectTo: APP_CALLBACK, skipBrowserRedirect: true } });
+  if (error) throw error;
+  linkArrived = false;
+  const done = new Promise((resolve) => { browserDone = resolve; });
+  // Closed with "Done" (not by handleAppLink): the user gave up.
+  const closed = await cap.Plugins.Browser.addListener('browserFinished',
+    () => setTimeout(() => { if (!linkArrived) browserDone?.(false); }, 500));
+  try {
+    await cap.Plugins.Browser.open({ url: data.url, presentationStyle: 'popover' });
+    return await done;
+  } finally {
+    browserDone = null;
+    closed?.remove?.();
+  }
+}
+
+async function listenForAppLinks() {
+  await cap.Plugins.App.addListener('appUrlOpen', ({ url }) => handleAppLink(url));
+  // The app was started by the link (it wasn't running).
+  const launch = await cap.Plugins.App.getLaunchUrl().catch(() => null);
+  if (launch?.url) await handleAppLink(launch.url);
+}
+
+async function handleAppLink(href) {
+  if (!href?.startsWith(APP_CALLBACK)) return;
+  linkArrived = true;
+  cap.Plugins.Browser.close().catch(() => {}); // fails when no browser is open
+  const url = new URL(href);
+  const p = new URLSearchParams(url.hash.slice(1));
+  for (const [k, v] of url.searchParams) p.set(k, v);
+  let error = null;
+  if (p.get('error_description')) error = { message: p.get('error_description') };
+  else if (p.get('code')) ({ error } = await sb.auth.exchangeCodeForSession(p.get('code')));
+  else if (p.get('access_token')) ({ error } = await sb.auth.setSession({ access_token: p.get('access_token'), refresh_token: p.get('refresh_token') }));
+  if (error) {
+    signInError = error.message || String(error);
+    for (const fn of signInErrorListeners) fn(takeSignInError());
+  }
+  browserDone?.(!error);
+}
+
+const signInErrorListeners = [];
+/** Called when a sign-in that came back into the app failed (e.g. an expired emailed link). */
+export const onSignInError = (fn) => signInErrorListeners.push(fn);
 
 const signInListeners = [];
 /** Called when the user signed in some other way than verifyCode (e.g. the link in another tab). */

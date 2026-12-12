@@ -1,0 +1,22 @@
+{
+  "name": "calitracker",
+  "version": "1.0.0",
+  "private": true,
+  "description": "CaliTracker calisthenics log: the web app, wrapped as an iOS app with Capacitor.",
+  "type": "module",
+  "scripts": {
+    "build": "node tools/build_www.mjs",
+    "sync": "npm run build && cap sync ios",
+    "ios": "npm run sync && cap open ios",
+    "ios:run": "npm run sync && cap run ios"
+  },
+  "dependencies": {
+    "@capacitor/app": "^9.0.2",
+    "@capacitor/browser": "^9.0.2",
+    "@capacitor/core": "^9.2.0",
+    "@capacitor/ios": "^9.2.0"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "^9.2.0"
+  }
+}
