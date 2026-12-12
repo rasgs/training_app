@@ -2066,9 +2066,10 @@ function renderLogin() {
       ${login.sent ? `
         <p style="margin:0">We emailed a sign-in link to <strong>${esc(login.email)}</strong>.
           Open it on this device to sign in.</p>
-        <p class="small muted" style="margin:0">If the email has a code instead, enter it here.</p>
-        <label class="field"><span>Code</span>
-          <input class="input" name="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]*" maxlength="10" required></label>
+        <p class="small muted" style="margin:0">Using the app from your home screen? Long-press the link in the email,
+          copy it, and paste it here.</p>
+        <label class="field"><span>Sign-in link or code</span>
+          <input class="input" name="code" autocomplete="one-time-code" autocapitalize="off" spellcheck="false" required></label>
         <button class="btn primary block" ${login.busy ? 'disabled' : ''}>${login.busy ? 'Checking…' : 'Sign in'}</button>
         <button class="btn ghost block" type="button" data-login="back">Use another email</button>`
       : `
@@ -2098,7 +2099,7 @@ document.addEventListener('submit', async (e) => {
       login.sent = true;
     } else {
       renderLogin();
-      await Sync.verifyCode(login.email, String(f.get('code') || '').replace(/\s/g, ''));
+      await Sync.verifyCode(login.email, String(f.get('code') || '').trim());
       login.busy = false;
       showApp();
       return;
@@ -2128,6 +2129,11 @@ Sync.onStatus(() => {
   const el = document.getElementById('sync-status');
   if (el) el.textContent = syncLabel();
 });
+
+// Offline support and "Add to Home Screen" (service workers need https or localhost).
+if ('serviceWorker' in navigator && window.isSecureContext) {
+  navigator.serviceWorker.register('./sw.js').catch(() => { /* still works online */ });
+}
 
 const mode = await Sync.start();
 if (mode === 'signed-out') renderLogin(); else showApp();

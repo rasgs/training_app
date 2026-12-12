@@ -17,6 +17,24 @@ local data separately for each address). To use it on your phone over the same W
 There are no dependencies and no build step. Without a Supabase project configured, data is
 stored only in the browser (`localStorage`); use **Settings → Data → Export JSON** for backups.
 
+## Install as an app (PWA)
+
+CaliTracker is a Progressive Web App: a service worker (`sw.js`) caches the app so it opens and
+works without a connection, and the manifest and icons let you install it.
+
+- **iPhone (Safari):** Share → **Add to Home Screen**.
+- **Android / desktop Chrome:** the install icon in the address bar, or menu → **Install app**.
+
+Installing needs the app served over **https** (or `localhost` on the same computer). A phone on
+your Wi-Fi opening `http://<your-mac-ip>:5173` gets no offline support or install prompt; host
+the app (e.g. GitHub Pages) for that.
+
+Signing in inside the installed iPhone app: the emailed link opens in Safari, which keeps its own
+storage, so instead long-press the link in the email, copy it, and paste it into the app's
+"Sign-in link or code" field.
+
+After changing app files, bump `CACHE` in `sw.js` so installed apps drop the old cache.
+
 ## Accounts and database (Supabase)
 
 With Supabase configured, users sign in with an emailed link (or a one-time code, see below) and their data is stored
@@ -80,5 +98,6 @@ current session, and started from the Workout tab.
 - `js/sync.js`: Supabase login and syncing
 - `js/config.js`: Supabase project URL and anon key
 - `supabase/schema.sql`: tables, indexes and row-level security
+- `sw.js`: service worker (offline cache); `manifest.webmanifest` and `icons/`: install metadata
 - `js/app.js`: UI, hold timer, rest timer
 - `css/styles.css`: theme (dark by default, light via system setting)

@@ -1,8 +1,17 @@
 {
+  "id": "./",
   "name": "CaliTracker — calisthenics log",
   "short_name": "CaliTracker",
+  "description": "Log calisthenics progressions, holds, reps and bands.",
   "start_url": "./",
+  "scope": "./",
   "display": "standalone",
+  "orientation": "portrait",
   "background_color": "#121311",
-  "theme_color": "#121311"
+  "theme_color": "#121311",
+  "icons": [
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
 }

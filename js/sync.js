@@ -95,12 +95,29 @@ export async function sendCode(email) {
   if (error) throw error;
 }
 
+async function verifyInput(email, input) {
+  let link = null;
+  try { link = new URL(input); } catch { /* not a link */ }
+  if (!link) return sb.auth.verifyOtp({ email, token: input.replace(/\s/g, ''), type: 'email' });
+  // Supabase links look like https://<project>.supabase.co/auth/v1/verify?token=<hash>&type=magiclink
+  const tokenHash = link.searchParams.get('token') || link.searchParams.get('token_hash');
+  if (!tokenHash) throw new Error("That link doesn't look like a CaliTracker sign-in link.");
+  const type = link.searchParams.get('type') || 'email';
+  const first = await sb.auth.verifyOtp({ token_hash: tokenHash, type });
+  return first.error && type !== 'email' ? sb.auth.verifyOtp({ token_hash: tokenHash, type: 'email' }) : first;
+}
+
 const signInListeners = [];
 /** Called when the user signed in some other way than verifyCode (e.g. the link in another tab). */
 export const onSignIn = (fn) => signInListeners.push(fn);
 
-export async function verifyCode(email, token) {
-  const { data, error } = await sb.auth.verifyOtp({ email, token, type: 'email' });
+/**
+ * Sign in with the code from the email, or with the sign-in link pasted in
+ * (an installed iPhone app can't receive the link: it opens in Safari, which
+ * keeps its own storage).
+ */
+export async function verifyCode(email, input) {
+  const { data, error } = await verifyInput(email, input);
   if (error) throw error;
   if (!user) useUser(data.user); // the SIGNED_IN listener may have done it already
   await sync();
