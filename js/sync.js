@@ -75,8 +75,21 @@ export async function start() {
   return 'signed-in';
 }
 
+// A brand-new account gets a welcome once. Supabase creates the account when
+// the first code is requested, so "created in the last hour" means new.
+let welcomePending = false;
+/** True once, right after signing in to a new account. */
+export function takeWelcome() {
+  if (!welcomePending) return false;
+  welcomePending = false;
+  localStorage.setItem(`calitracker:${user.id}:welcomed`, '1');
+  return true;
+}
+
 function useUser(u) {
   user = { id: u.id, email: u.email };
+  welcomePending = !!u.created_at && Date.now() - Date.parse(u.created_at) < 3600e3
+    && !localStorage.getItem(`calitracker:${u.id}:welcomed`);
   localStorage.setItem('calitracker:last-user', u.id);
   localStorage.setItem('calitracker:last-email', u.email || '');
   snapKey = `calitracker:${u.id}:snapshot`;

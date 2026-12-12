@@ -744,6 +744,22 @@ function prLevelOptions(ex, selected = ex.currentLevel) {
   return ex.levels.map((name, i) => `<option value="${i}" ${i === selected ? 'selected' : ''}>${esc(name)}</option>`).join('');
 }
 
+function sheetWelcome() {
+  return `
+    <div class="welcome stack">
+      <div class="welcome-mark" aria-hidden="true"></div>
+      <h2>Welcome to CaliTracker</h2>
+      <p class="muted">Your account is ready. Everything you log is saved to it, so it's there on every device you sign in on.</p>
+      <ul class="welcome-list">
+        <li><strong>Workout</strong>: start a session, add exercises and log your sets one by one.</li>
+        <li><strong>PRs</strong>: your best sets, tracked for you as you train.</li>
+        <li><strong>History</strong>: every session you've logged.</li>
+        <li><strong>Settings</strong>: your exercises, resistance bands and rest timer.</li>
+      </ul>
+      <button class="btn primary block" data-act="close-sheet">Let's train</button>
+    </div>`;
+}
+
 function sheetAddPR(exId) {
   const list = state.exercises.filter((e) => !e.archived);
   const ex = S.exById(exId) || list[0];
@@ -1200,6 +1216,7 @@ function renderSheet() {
   if (type === 'workout') body = sheetWorkout(id);
   if (type === 'plan') body = sheetPlan(id);
   if (type === 'setedit') body = sheetSetEdit(id) || (ui.sheet = null, '');
+  if (type === 'welcome') body = sheetWelcome();
   if (type === 'exdetail') {
     const sess = S.activeSession(), ex = S.exById(id);
     if (!sess || !ex || !sess.exerciseIds.includes(id)) { ui.sheet = null; return renderSheet(); }
@@ -2064,18 +2081,18 @@ function renderLogin() {
     <h2>Sign in</h2>
     <form class="card stack" id="login-form" novalidate>
       ${login.sent ? `
-        <p style="margin:0">We emailed a sign-in code to <strong>${esc(login.email)}</strong>.</p>
-        <label class="field"><span>Code</span>
+        <p style="margin:0">We emailed a login code to <strong>${esc(login.email)}</strong>.</p>
+        <label class="field"><span>Login code</span>
           <input class="input num" name="code" autocomplete="one-time-code" autocapitalize="off" spellcheck="false"
             inputmode="numeric" placeholder="123456" required autofocus></label>
         <p class="small muted" style="margin:0">Got a link instead? Open it on this device, or copy it and paste it above.</p>
         <button class="btn primary block" ${login.busy ? 'disabled' : ''}>${login.busy ? 'Checking…' : 'Sign in'}</button>
         <button class="btn ghost block" type="button" data-login="back">Use another email</button>`
       : `
-        <p class="small muted" style="margin:0">Sign in or create an account with your email. We'll email you a code. No password needed.</p>
+        <p class="small muted" style="margin:0">Sign in or create an account with your email. We'll email you a login code. No password needed.</p>
         <label class="field"><span>Email</span>
           <input class="input" name="email" type="email" autocomplete="email" value="${esc(login.email)}" required autofocus></label>
-        <button class="btn primary block" ${login.busy ? 'disabled' : ''}>${login.busy ? 'Sending…' : 'Send code'}</button>`}
+        <button class="btn primary block" ${login.busy ? 'disabled' : ''}>${login.busy ? 'Sending…' : 'Send login code'}</button>`}
       ${login.error ? `<p class="small" style="margin:0;color:var(--danger)" role="alert">${esc(login.error)}</p>` : ''}
     </form>`;
 }
@@ -2114,6 +2131,7 @@ document.addEventListener('submit', async (e) => {
 function showApp() {
   $('#tabs').hidden = false;
   render();
+  if (Sync.takeWelcome()) openSheet('welcome');
 }
 
 // Signed in from the emailed link in another tab.
