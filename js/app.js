@@ -2064,19 +2064,18 @@ function renderLogin() {
     <h2>Sign in</h2>
     <form class="card stack" id="login-form" novalidate>
       ${login.sent ? `
-        <p style="margin:0">We emailed a sign-in link to <strong>${esc(login.email)}</strong>.
-          Open it on this device to sign in.</p>
-        <p class="small muted" style="margin:0">Using the app from your home screen? Long-press the link in the email,
-          copy it, and paste it here.</p>
-        <label class="field"><span>Sign-in link or code</span>
-          <input class="input" name="code" autocomplete="one-time-code" autocapitalize="off" spellcheck="false" required></label>
+        <p style="margin:0">We emailed a sign-in code to <strong>${esc(login.email)}</strong>.</p>
+        <label class="field"><span>Code</span>
+          <input class="input num" name="code" autocomplete="one-time-code" autocapitalize="off" spellcheck="false"
+            inputmode="numeric" placeholder="123456" required autofocus></label>
+        <p class="small muted" style="margin:0">Got a link instead? Open it on this device, or copy it and paste it above.</p>
         <button class="btn primary block" ${login.busy ? 'disabled' : ''}>${login.busy ? 'Checking…' : 'Sign in'}</button>
         <button class="btn ghost block" type="button" data-login="back">Use another email</button>`
       : `
-        <p class="small muted" style="margin:0">Sign in or create an account with your email. We'll email you a sign-in link. No password needed.</p>
+        <p class="small muted" style="margin:0">Sign in or create an account with your email. We'll email you a code. No password needed.</p>
         <label class="field"><span>Email</span>
           <input class="input" name="email" type="email" autocomplete="email" value="${esc(login.email)}" required autofocus></label>
-        <button class="btn primary block" ${login.busy ? 'disabled' : ''}>${login.busy ? 'Sending…' : 'Send sign-in link'}</button>`}
+        <button class="btn primary block" ${login.busy ? 'disabled' : ''}>${login.busy ? 'Sending…' : 'Send code'}</button>`}
       ${login.error ? `<p class="small" style="margin:0;color:var(--danger)" role="alert">${esc(login.error)}</p>` : ''}
     </form>`;
 }
