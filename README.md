@@ -99,5 +99,6 @@ current session, and started from the Workout tab.
 - `js/config.js`: Supabase project URL and anon key
 - `supabase/schema.sql`: tables, indexes and row-level security
 - `sw.js`: service worker (offline cache); `manifest.webmanifest` and `icons/`: install metadata
+- `tools/make_icons.py`: regenerates `icons/` (the ring-as-C mark), no dependencies
 - `js/app.js`: UI, hold timer, rest timer
 - `css/styles.css`: theme (dark by default, light via system setting)
