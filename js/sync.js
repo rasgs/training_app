@@ -4,7 +4,7 @@
 // keeps working offline. After each save, the changed rows (compared with the
 // last copy the server confirmed, the "snapshot") are pushed to the database.
 // When the app opens or comes back to the foreground, the server copy is pulled.
-import { SUPABASE_URL, SUPABASE_ANON_KEY } from './config.js';
+import { SUPABASE_URL, SUPABASE_ANON_KEY, SIGN_IN_PROVIDERS } from './config.js';
 import * as S from './store.js';
 import { TABLES, KEYS, keyOf, toRows, fromRows, diff } from './rows.js';
 
@@ -23,6 +23,7 @@ let lastError = '';
 const statusListeners = [];
 
 export const enabled = () => !!(SUPABASE_URL && SUPABASE_ANON_KEY);
+export const signInProviders = () => SIGN_IN_PROVIDERS || [];
 export const currentUser = () => user;
 export const getStatus = () => ({ status, error: lastError });
 export const onStatus = (fn) => statusListeners.push(fn);
@@ -59,6 +60,12 @@ export async function start() {
     const last = localStorage.getItem('calitracker:last-user');
     if (last) { useUser({ id: last, email: localStorage.getItem('calitracker:last-email') || '' }); setStatus('offline'); return 'signed-in'; }
     S.loadLocal(LOCAL_KEY); return 'local';
+  }
+  // Coming back from Apple/Google with an error (e.g. the user cancelled).
+  const back = new URLSearchParams(location.hash.slice(1) || location.search);
+  if (back.get('error_description')) {
+    signInError = back.get('error_description').replace(/\+/g, ' ');
+    history.replaceState(null, '', location.pathname);
   }
   const { data } = await sb.auth.getSession(); // reads the stored session, works offline
   // Signed in from the link in another tab: switch this tab over too.
@@ -118,6 +125,16 @@ async function verifyInput(email, input) {
   const type = link.searchParams.get('type') || 'email';
   const first = await sb.auth.verifyOtp({ token_hash: tokenHash, type });
   return first.error && type !== 'email' ? sb.auth.verifyOtp({ token_hash: tokenHash, type: 'email' }) : first;
+}
+
+let signInError = '';
+/** An error from a "Sign in with …" round trip, once. */
+export function takeSignInError() { const e = signInError; signInError = ''; return e; }
+
+/** Sign in with Apple or Google: leaves the page and comes back signed in. */
+export async function signInWith(provider) {
+  const { error } = await sb.auth.signInWithOAuth({ provider, options: { redirectTo: location.origin + location.pathname } });
+  if (error) throw error;
 }
 
 const signInListeners = [];

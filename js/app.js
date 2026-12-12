@@ -2092,12 +2092,37 @@ function renderLogin() {
         <p class="small muted" style="margin:0">Sign in or create an account with your email. We'll email you a login code. No password needed.</p>
         <label class="field"><span>Email</span>
           <input class="input" name="email" type="email" autocomplete="email" value="${esc(login.email)}" required autofocus></label>
-        <button class="btn primary block" ${login.busy ? 'disabled' : ''}>${login.busy ? 'Sending…' : 'Send login code'}</button>`}
+        <button class="btn primary block" ${login.busy ? 'disabled' : ''}>${login.busy ? 'Sending…' : 'Send login code'}</button>
+        ${providerButtons()}`}
       ${login.error ? `<p class="small" style="margin:0;color:var(--danger)" role="alert">${esc(login.error)}</p>` : ''}
     </form>`;
 }
 
-document.addEventListener('click', (e) => {
+const PROVIDERS = {
+  apple: { label: 'Sign in with Apple', cls: 'btn-apple',
+    icon: '<svg viewBox="0 0 17 20" aria-hidden="true"><path fill="currentColor" d="M14.1 10.6c0-2.6 2.1-3.8 2.2-3.9-1.2-1.8-3.1-2-3.7-2-1.6-.2-3.1.9-3.9.9-.8 0-2-.9-3.4-.9C3.6 4.8 2 5.8 1 7.3c-1.9 3.3-.5 8.2 1.4 10.9.9 1.3 2 2.8 3.4 2.7 1.4-.1 1.9-.9 3.5-.9s2.1.9 3.5.9c1.5 0 2.4-1.3 3.3-2.6 1-1.5 1.4-3 1.5-3.1-.1 0-2.6-1-2.5-4.6zM11.5 3c.7-.9 1.2-2.1 1.1-3.3-1 0-2.3.7-3 1.6-.7.8-1.2 2-1.1 3.2 1.2.1 2.3-.6 3-1.5z"/></svg>' },
+  google: { label: 'Sign in with Google', cls: 'btn-google',
+    icon: '<svg viewBox="0 0 18 18" aria-hidden="true"><path fill="#4285F4" d="M17.6 9.2c0-.6-.1-1.2-.2-1.8H9v3.4h4.8a4.1 4.1 0 0 1-1.8 2.7v2.2h2.9c1.7-1.6 2.7-3.9 2.7-6.5z"/><path fill="#34A853" d="M9 18c2.4 0 4.5-.8 6-2.2l-2.9-2.2c-.8.5-1.8.9-3.1.9-2.4 0-4.4-1.6-5.1-3.8H.9v2.3A9 9 0 0 0 9 18z"/><path fill="#FBBC05" d="M3.9 10.7a5.4 5.4 0 0 1 0-3.4V5H.9a9 9 0 0 0 0 8l3-2.3z"/><path fill="#EA4335" d="M9 3.6c1.3 0 2.5.5 3.4 1.4l2.6-2.6A9 9 0 0 0 .9 5l3 2.3C4.6 5.2 6.6 3.6 9 3.6z"/></svg>' },
+};
+
+function providerButtons() {
+  const list = Sync.signInProviders().filter((p) => PROVIDERS[p]);
+  if (!list.length) return '';
+  return `<div class="or-line"><span>or</span></div>` + list.map((p) =>
+    `<button class="btn block ${PROVIDERS[p].cls}" type="button" data-provider="${p}" ${login.busy ? 'disabled' : ''}>${PROVIDERS[p].icon}${PROVIDERS[p].label}</button>`).join('');
+}
+
+document.addEventListener('click', async (e) => {
+  const prov = e.target.closest('[data-provider]');
+  if (prov) {
+    Object.assign(login, { busy: true, error: '' });
+    renderLogin();
+    try { await Sync.signInWith(prov.dataset.provider); return; } // the page leaves for Apple/Google
+    catch (err) { login.error = err.message || String(err); }
+    login.busy = false;
+    renderLogin();
+    return;
+  }
   if (e.target.closest('[data-login="back"]')) { Object.assign(login, { sent: false, error: '' }); renderLogin(); }
 });
 
@@ -2153,4 +2178,4 @@ if ('serviceWorker' in navigator && window.isSecureContext) {
 }
 
 const mode = await Sync.start();
-if (mode === 'signed-out') renderLogin(); else showApp();
+if (mode === 'signed-out') { login.error = Sync.takeSignInError(); renderLogin(); } else showApp();
